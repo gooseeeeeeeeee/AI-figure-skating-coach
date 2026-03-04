@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jump Pose Analysis</title>
+    <!-- MediaPipe Pose JS (skeleton overlay) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+    <style>
+      :root{
+        --bg:#eef0f4;
+        --panel:#ffffff;
+        --panel2:#f6f7f9;
+        --text:#1a1d24;
+        --muted:#5c6370;
+        --border:rgba(0,0,0,.08);
+        --shadow: 0 4px 24px rgba(0,0,0,.06);
+        --good:#16a34a;
+        --warn:#ca8a04;
+        --bad:#dc2626;
+        --accent:#6366f1;
+        --accent2:#0ea5e9;
+      }
+      *{box-sizing:border-box}
+      body{
+        margin:0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Liberation Sans", sans-serif;
+        color:var(--text);
+        background: var(--bg);
+        min-height:100vh;
+      }
+      .wrap{
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 32px 18px 60px;
+      }
+      header{
+        display:flex;
+        flex-direction:column;
+        gap:10px;
+        margin-bottom: 18px;
+      }
+      .title{
+        font-size: 28px;
+        letter-spacing:.5px;
+        font-weight: 800;
+      }
+      .subtitle{
+        color: var(--muted);
+        line-height:1.5;
+        max-width: 720px;
+      }
+      .grid{
+        display:grid;
+        grid-template-columns: 1.2fr .8fr;
+        gap: 14px;
+      }
+      @media (max-width: 860px){
+        .grid{grid-template-columns: 1fr; }
+      }
+      .card{
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        box-shadow: var(--shadow);
+        padding: 16px;
+      }
+      .card h2{
+        margin:0 0 10px;
+        font-size: 16px;
+        letter-spacing: .2px;
+        color: var(--text);
+      }
+      .uploadBox{
+        border-radius: 16px;
+        border: 1px dashed rgba(0,0,0,.18);
+        background: var(--panel2);
+        padding: 18px;
+        transition: .15s ease;
+        min-height: 170px;
+        display:flex;
+        flex-direction:column;
+        justify-content:center;
+        gap: 12px;
+      }
+      .uploadBox.drag{
+        border-color: var(--accent2);
+        box-shadow: 0 0 0 4px rgba(14,165,233,.15);
+      }
+      .uploadRow{
+        display:flex;
+        gap: 10px;
+        align-items:center;
+        flex-wrap:wrap;
+      }
+      .pill{
+        display:inline-flex;
+        align-items:center;
+        gap:8px;
+        padding: 8px 10px;
+        border-radius: 999px;
+        background: rgba(99,102,241,.12);
+        border: 1px solid rgba(99,102,241,.25);
+        color: var(--text);
+        font-size: 13px;
+      }
+      .hint{
+        color: var(--muted);
+        line-height:1.5;
+      }
+      .fileName{
+        color: var(--text);
+        font-weight:700;
+        word-break:break-all;
+      }
+      input[type="file"]{ display:none; }
+      button{
+        appearance:none;
+        border: 0;
+        border-radius: 12px;
+        padding: 10px 14px;
+        color: white;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        font-weight: 800;
+        letter-spacing: .2px;
+        cursor:pointer;
+        transition: .15s ease;
+      }
+      button:disabled{
+        cursor:not-allowed;
+        opacity:.55;
+        filter:saturate(.5);
+      }
+      button.secondary{
+        background: var(--panel2);
+        border:1px solid var(--border);
+        color: var(--text);
+        font-weight: 700;
+      }
+      button:hover:not(:disabled){ transform: translateY(-1px); }
+      .actions{
+        display:flex;
+        gap:10px;
+        flex-wrap:wrap;
+        margin-top: 6px;
+      }
+      .progressWrap{ display:none; }
+      .progressWrap.show{ display:block; }
+      .statusRow{
+        display:flex;
+        align-items:center;
+        gap: 12px;
+        margin-top: 4px;
+      }
+      .spinner{
+        width: 18px;
+        height: 18px;
+        border-radius: 999px;
+        border: 2px solid var(--border);
+        border-top-color: var(--accent2);
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin{ to{ transform: rotate(360deg); } }
+      .statusText{ color: var(--muted); }
+      .resultWrap{ display:none; }
+      .resultWrap.show{ display:block; }
+      .bar{
+        width: 100%;
+        height: 12px;
+        border-radius: 999px;
+        background: var(--panel2);
+        border: 1px solid var(--border);
+        overflow:hidden;
+      }
+      .bar > div{
+        height:100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--good), #4ade80);
+        transition: width .35s ease;
+      }
+      .scoreLine{
+        display:flex;
+        justify-content:space-between;
+        align-items:baseline;
+        margin-top: 10px;
+      }
+      .scoreBig{
+        font-size: 22px;
+        font-weight: 900;
+      }
+      .muted{ color: var(--muted); }
+      .metrics{
+        display:grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-top: 12px;
+      }
+      @media (max-width: 860px){
+        .metrics{ grid-template-columns: 1fr; }
+      }
+      .metric{
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: var(--panel2);
+        padding: 12px;
+      }
+      .metric .label{
+        font-size: 13px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .metric .value{
+        font-size: 22px;
+        font-weight: 900;
+        display:flex;
+        align-items:baseline;
+        gap: 6px;
+      }
+      .tag{
+        font-size: 12px;
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid;
+        font-weight: 800;
+      }
+      .tag.good{ color: var(--good); border-color: rgba(22,163,74,.4); background: rgba(22,163,74,.1); }
+      .tag.warn{ color: var(--warn); border-color: rgba(202,138,4,.4); background: rgba(202,138,4,.1); }
+      .tag.bad{ color: var(--bad); border-color: rgba(220,38,38,.4); background: rgba(220,38,38,.1); }
+      .adviceBox{
+        margin-top: 14px;
+        padding: 14px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: var(--panel2);
+      }
+      .adviceTitle{
+        font-weight: 900;
+        letter-spacing:.2px;
+        margin-bottom: 8px;
+      }
+      .adviceText{
+        white-space: pre-wrap;
+        line-height: 1.6;
+        font-size: 16px;
+      }
+      audio{
+        width: 100%;
+        margin-top: 10px;
+      }
+      .error{
+        display:none;
+        margin-top: 10px;
+        padding: 12px;
+        border-radius: 12px;
+        border: 1px solid rgba(220,38,38,.4);
+        background: rgba(220,38,38,.08);
+        color: #b91c1c;
+        line-height: 1.5;
+      }
+      .error.show{ display:block; }
+      footer{
+        margin-top: 14px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height:1.5;
+      }
+      code{
+        background: var(--panel2);
+        padding: 2px 6px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        color: var(--text);
+      }
+      #share-card-template .metric-box{
+        padding:8px 12px;
+        background:rgba(255,255,255,.15);
+        border-radius:8px;
+        font-size:14px;
+      }
+      #history-panel{
+        margin-top: 18px;
+        padding: 14px;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+      }
+      #history-panel h3{
+        margin: 0 0 8px;
+        font-size: 15px;
+        letter-spacing:.2px;
+      }
+      #history-list{
+        margin-top: 10px;
+        display:flex;
+        flex-direction:column;
+        gap:6px;
+        max-height: 220px;
+        overflow-y:auto;
+      }
+      .history-item{
+        display:flex;
+        gap:10px;
+        align-items:center;
+        font-size:13px;
+        padding:6px 8px;
+        border-radius:10px;
+        background: var(--panel2);
+        border:1px solid var(--border);
+      }
+      .history-date{
+        color: var(--muted);
+        min-width: 72px;
+      }
+      .history-metric{
+        font-weight:700;
+      }
+      .history-metric.good{ color: var(--good); }
+      .history-metric.warn{ color: var(--warn); }
+      .history-metric.bad{ color: var(--bad); }
+      .history-advice{
+        color: var(--muted);
+        flex:1;
+        white-space:nowrap;
+        overflow:hidden;
+        text-overflow:ellipsis;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="title">Jump Pose Analysis</div>
+        <div class="subtitle">
+          Upload a short video of your jump. We extract skeleton keypoints, analyze form, and generate coaching advice with voice feedback to help you improve.
+        </div>
+      </header>
+
+      <div class="grid">
+        <section class="card">
+          <h2>Upload video</h2>
+          <div id="uploadBox" class="uploadBox" role="button" tabindex="0" aria-label="Drag or click to upload">
+            <div class="uploadRow">
+              <span class="pill">Formats: mp4 / mov / avi</span>
+              <span class="pill">Duration: 3–10 sec</span>
+              <span class="pill">Max: 500MB</span>
+            </div>
+            <div class="hint">
+              Drag a video here or click to choose. Selected:
+              <span id="fileName" class="fileName">None</span>
+            </div>
+            <div class="actions">
+              <button id="btnPick" class="secondary" type="button">Choose video</button>
+              <button id="btnAnalyze" type="button" disabled>Analyze</button>
+              <button id="btnReset" class="secondary" type="button" style="display:none;">Analyze again</button>
+            </div>
+            <input id="fileInput" type="file" accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi" />
+          </div>
+
+          <div id="progressWrap" class="progressWrap">
+            <div class="statusRow">
+              <div class="spinner" aria-hidden="true"></div>
+              <div class="statusText" id="statusText">Preparing...</div>
+            </div>
+            <footer>
+              Tip: Analysis time depends on video length and subject size. If it times out, try a shorter clip or shoot closer.
+            </footer>
+          </div>
+
+          <div id="errorBox" class="error"></div>
+
+          <!-- Skeleton overlay (MediaPipe) -->
+          <div id="skeleton-viewer" style="display:none; margin-top:14px;">
+            <canvas id="skeleton-canvas" style="width:100%; max-height:360px; border-radius:12px; border:1px solid var(--border); background:#000;"></canvas>
+            <video id="upload-video" style="display:none;"></video>
+
+            <div id="video-controls" style="margin-top:8px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <input type="range" id="speed-slider" min="0.1" max="1" step="0.1" value="0.25" />
+              <span id="speed-label" class="muted">0.25x slow</span>
+              <button id="play-pause-btn" type="button" class="secondary">Play</button>
+            </div>
+
+            <div id="keyframe-bar" style="margin-top:8px; height:10px; border-radius:999px; background:var(--panel2); position:relative; overflow:hidden; border:1px solid var(--border);">
+              <!-- Keyframe markers (takeoff/landing) -->
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Results</h2>
+          <div id="resultWrap" class="resultWrap">
+            <div class="scoreLine">
+              <div>
+                <div class="muted">Analysis confidence</div>
+                <div class="scoreBig" id="scoreBig">—</div>
+              </div>
+            </div>
+            <div class="bar" aria-label="Confidence bar">
+              <div id="scoreBar"></div>
+            </div>
+
+            <div class="metrics">
+              <div class="metric">
+                <div class="label">Torso lean</div>
+                <div class="value">
+                  <span id="torsoVal">—</span><span class="muted">°</span>
+                  <span id="torsoTag" class="tag">—</span>
+                </div>
+              </div>
+              <div class="metric">
+                <div class="label">Left knee</div>
+                <div class="value">
+                  <span id="lkneeVal">—</span><span class="muted">°</span>
+                  <span id="lkneeTag" class="tag">—</span>
+                </div>
+              </div>
+              <div class="metric">
+                <div class="label">Right knee</div>
+                <div class="value">
+                  <span id="rkneeVal">—</span><span class="muted">°</span>
+                  <span id="rkneeTag" class="tag">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="adviceBox" id="result-panel" style="display:none;">
+              <div class="adviceTitle">Coaching advice</div>
+              <div id="summary-banner" class="summaryBanner">
+                <span id="summary-text">—</span>
+              </div>
+              <div id="task-card" class="taskCard">
+                <div class="issue-tag">
+                  ⚠️ Focus: <strong id="main-issue">—</strong>
+                </div>
+                <div class="action-task" style="margin-top:6px;">
+                  🎯 Next task: <strong id="action-task">—</strong>
+                </div>
+                <div class="muted" style="margin-top:6px;" id="score-comment">—</div>
+              </div>
+              <div id="detail-advice" class="adviceText" style="margin-top:10px;">—</div>
+              <audio id="advice-audio" controls preload="auto"></audio>
+              <button id="share-btn" type="button" class="secondary" style="margin-top:12px;">📤 Generate share card</button>
+            </div>
+          </div>
+
+          <div id="resultEmpty" class="hint">
+            After you upload and run analysis, confidence, key angles, coaching advice, and voice feedback will appear here.
+          </div>
+        </section>
+      </div>
+
+      <section id="history-panel">
+        <h3>My progress</h3>
+        <canvas id="progress-chart" height="120"></canvas>
+        <div id="history-list"></div>
+      </section>
+    </div>
+
+    <!-- Share card template (for html2canvas) -->
+    <div id="share-card-template" style="position:fixed; left:-9999px; top:0; width:600px; padding:32px; background: linear-gradient(135deg, #1a1a2e, #16213e); color: white; font-family: sans-serif; border-radius:12px; box-sizing:border-box;">
+      <div style="font-size:20px; font-weight:bold; margin-bottom:16px;">⛸️ Jump Pose Analysis Report</div>
+      <img id="share-skeleton-img" alt="Skeleton" style="width:100%; border-radius:8px; display:block; background:#111;" />
+      <div id="share-metrics" style="display:flex; gap:16px; margin:16px 0; flex-wrap:wrap;"></div>
+      <div id="share-task" style="background:rgba(255,255,255,0.1); border-radius:8px; padding:16px;">
+        🎯 Next training goal: <span id="share-task-text"></span>
+      </div>
+      <div style="font-size:12px; opacity:0.5; margin-top:16px;">FS Coach · AI motion analysis</div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script>
+      const el = (id) => document.getElementById(id);
+      const uploadBox = el('uploadBox');
+      const fileInput = el('fileInput');
+      const fileName = el('fileName');
+      const btnPick = el('btnPick');
+      const btnAnalyze = el('btnAnalyze');
+      const btnReset = el('btnReset');
+      const progressWrap = el('progressWrap');
+      const statusText = el('statusText');
+      const errorBox = el('errorBox');
+
+      const resultWrap = el('resultWrap');
+      const resultEmpty = el('resultEmpty');
+      const scoreBig = el('scoreBig');
+      const scoreBar = el('scoreBar');
+      const summaryText = el('summary-text');
+      const mainIssue = el('main-issue');
+      const actionTask = el('action-task');
+      const scoreComment = el('score-comment');
+      const detailAdvice = el('detail-advice');
+      const adviceAudio = el('advice-audio');
+      const resultPanel = el('result-panel');
+
+      // Skeleton viewer elements
+      const skeletonViewer = el('skeleton-viewer');
+      const videoEl = el('upload-video');
+      const canvas = el('skeleton-canvas');
+      const speedSlider = el('speed-slider');
+      const speedLabel = el('speed-label');
+      const playPauseBtn = el('play-pause-btn');
+      const keyframeBar = el('keyframe-bar');
+
+      let pose = null;
+      let poseReady = false;
+      let skeletonLoopRunning = false;
+      let landmarksHistory = [];
+      let keyframesComputed = false;
+      let videoObjectUrl = null;
+
+      const torsoVal = el('torsoVal');
+      const lkneeVal = el('lkneeVal');
+      const rkneeVal = el('rkneeVal');
+      const torsoTag = el('torsoTag');
+      const lkneeTag = el('lkneeTag');
+      const rkneeTag = el('rkneeTag');
+
+      let selectedFile = null;
+      let currentAbort = null;
+      let progressChart = null;
+
+      function setError(msg){
+        if(!msg){
+          errorBox.classList.remove('show');
+          errorBox.textContent = '';
+          return;
+        }
+        errorBox.textContent = msg;
+        errorBox.classList.add('show');
+      }
+
+      function setProgress(show, text){
+        if(show){
+          progressWrap.classList.add('show');
+          if(text) statusText.textContent = text;
+        } else {
+          progressWrap.classList.remove('show');
+        }
+      }
+
+      function setResultVisible(visible){
+        if(visible){
+          resultWrap.classList.add('show');
+          resultEmpty.style.display = 'none';
+          resultPanel.style.display = '';
+        } else {
+          resultWrap.classList.remove('show');
+          resultEmpty.style.display = '';
+          resultPanel.style.display = 'none';
+        }
+      }
+
+      function enableUI(enabled){
+        btnPick.disabled = !enabled;
+        btnAnalyze.disabled = !enabled || !selectedFile;
+        fileInput.disabled = !enabled;
+        uploadBox.style.pointerEvents = enabled ? '' : 'none';
+      }
+
+      function setFile(file){
+        selectedFile = file;
+        fileName.textContent = file ? file.name : 'None';
+        btnAnalyze.disabled = !file;
+        if(file){
+          try{
+            startSkeletonViewer(file);
+          }catch(e){
+            console.warn('skeleton viewer init failed', e);
+          }
+        } else {
+          stopSkeletonViewer();
+        }
+      }
+
+      function classifyTorso(angle){
+        if(angle < 15) return ['good','OK'];
+        if(angle <= 30) return ['warn','Watch'];
+        return ['bad','Improve'];
+      }
+
+      function classifyKnee(angle){
+        if(angle >= 90 && angle <= 130) return ['good','OK'];
+        if(angle > 130 && angle <= 160) return ['warn','Watch'];
+        return ['bad','Improve'];
+      }
+
+      function setTag(tagEl, cls, text){
+        tagEl.classList.remove('good','warn','bad');
+        tagEl.classList.add(cls);
+        tagEl.textContent = text;
+      }
+
+      function getHistory(){
+        try{
+          return JSON.parse(localStorage.getItem('fs_coach_history') || '[]');
+        }catch(e){
+          return [];
+        }
+      }
+
+      function saveToHistory(analysisResult, adviceText){
+        const history = getHistory();
+        const f = (analysisResult.features || {});
+        history.push({
+          timestamp: Date.now(),
+          date: new Date().toLocaleDateString('en-US'),
+          torso_angle: f.torso_angle,
+          left_knee_angle: f.left_knee_angle,
+          right_knee_angle: f.right_knee_angle,
+          score: analysisResult.score,
+          advice: adviceText || ''
+        });
+        if(history.length > 50) history.shift();
+        try{
+          localStorage.setItem('fs_coach_history', JSON.stringify(history));
+        }catch(e){}
+      }
+
+      function renderProgressChart(){
+        const history = getHistory();
+        if(history.length < 2 || !window.Chart) return;
+
+        const labels = history.map(h => h.date);
+        const torsoData = history.map(h => h.torso_angle);
+        const leftData = history.map(h => h.left_knee_angle);
+        const rightData = history.map(h => h.right_knee_angle);
+
+        const ctx = document.getElementById('progress-chart');
+        if(!ctx) return;
+
+        if(progressChart){
+          progressChart.destroy();
+        }
+
+        progressChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Torso lean (°)',
+                data: torsoData,
+                borderColor: '#ff6384',
+                tension: 0.3
+              },
+              {
+                label: 'Left knee (°)',
+                data: leftData,
+                borderColor: '#36a2eb',
+                tension: 0.3
+              },
+              {
+                label: 'Right knee (°)',
+                data: rightData,
+                borderColor: '#4bc0c0',
+                tension: 0.3
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            locale: 'en-US',
+            plugins: {
+              legend: {
+                labels: { color: '#1a1d24', font: { size: 11 } }
+              }
+            },
+            scales: {
+              x: {
+                ticks: { color: '#5c6370', maxRotation: 45, minRotation: 0 },
+                grid: { color: 'rgba(0,0,0,.06)' }
+              },
+              y: {
+                ticks: { color: '#5c6370' },
+                grid: { color: 'rgba(0,0,0,.06)' }
+              }
+            }
+          }
+        });
+      }
+
+      function renderHistoryList(){
+        const history = getHistory().slice().reverse();
+        const container = document.getElementById('history-list');
+        if(!container) return;
+        if(!history.length){
+          container.innerHTML = '<div class="muted">No history yet. Run an analysis first.</div>';
+          return;
+        }
+        function hasCJK(s) {
+          return /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(s);
+        }
+        container.innerHTML = history.map((h) => {
+          const torso = Number(h.torso_angle ?? 0);
+          let cls = 'bad';
+          if(torso < 15) cls = 'good';
+          else if(torso <= 30) cls = 'warn';
+          const raw = (h.advice || '').toString().slice(0, 30);
+          const snippet = hasCJK(raw) ? '—' : (raw ? raw + '...' : '—');
+          const displayDate = hasCJK(String(h.date || '')) ? (h.timestamp ? new Date(h.timestamp).toLocaleDateString('en-US') : '—') : (h.date || '—');
+          return `
+            <div class="history-item">
+              <span class="history-date">${displayDate}</span>
+              <span class="history-metric ${cls}">Torso ${torso.toFixed ? torso.toFixed(1) : torso}°</span>
+              <span class="history-advice">${snippet}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      async function analyze(){
+        if(!selectedFile) return;
+
+        setError(null);
+        setResultVisible(false);
+        btnReset.style.display = 'none';
+        enableUI(false);
+
+        // Rough status timeline (server does multiple steps)
+        setProgress(true, 'Extracting skeleton...');
+        const stepTimer = setTimeout(() => { statusText.textContent = 'Analyzing motion...'; }, 6000);
+        const stepTimer2 = setTimeout(() => { statusText.textContent = 'Generating advice...'; }, 12000);
+
+        try{
+          const fd = new FormData();
+          fd.append('file', selectedFile);
+
+          currentAbort = new AbortController();
+          const timeout = setTimeout(() => currentAbort.abort(), 120000); // 120s client timeout
+
+          const res = await fetch('/analyze', {
+            method: 'POST',
+            body: fd,
+            signal: currentAbort.signal
+          });
+
+          clearTimeout(timeout);
+
+          if(!res.ok){
+            let detail = '';
+            try{
+              const j = await res.json();
+              detail = j && (j.detail || JSON.stringify(j));
+            } catch(e){
+              detail = await res.text();
+            }
+            throw new Error(`Request failed (${res.status}): ${detail || 'Unknown error'}`);
+          }
+
+          const data = await res.json();
+
+          // Render
+          const score = Number(data.score ?? 0);
+          const scorePct = Math.max(0, Math.min(1, score));
+          let scoreDesc = '—';
+          if (scorePct >= 0.7) scoreDesc = 'High — use as main reference';
+          else if (scorePct >= 0.4) scoreDesc = 'Medium — combine with how you feel';
+          else if (scorePct > 0) scoreDesc = 'Low — for reference only';
+          scoreBig.textContent = scoreDesc;
+          scoreBar.style.width = (scorePct * 100).toFixed(1) + '%';
+
+          const f = data.features || {};
+          const torso = Number(f.torso_angle ?? 0);
+          const lk = Number(f.left_knee_angle ?? 0);
+          const rk = Number(f.right_knee_angle ?? 0);
+
+          torsoVal.textContent = isFinite(torso) ? torso.toFixed(2) : '—';
+          lkneeVal.textContent = isFinite(lk) ? lk.toFixed(2) : '—';
+          rkneeVal.textContent = isFinite(rk) ? rk.toFixed(2) : '—';
+
+          const [tCls, tText] = classifyTorso(torso);
+          const [lkCls, lkText] = classifyKnee(lk);
+          const [rkCls, rkText] = classifyKnee(rk);
+          setTag(torsoTag, tCls, tText);
+          setTag(lkneeTag, lkCls, lkText);
+          setTag(rkneeTag, rkCls, rkText);
+
+          const adv = data.advice || {};
+          summaryText.textContent = adv.summary || 'Analysis complete.';
+          mainIssue.textContent = adv.main_issue || 'See detail below.';
+          actionTask.textContent = adv.action_task || 'Keep practicing.';
+          detailAdvice.textContent = adv.detail_advice || '';
+          scoreComment.textContent = adv.score_comment || '';
+
+          if(data.audio_url){
+            adviceAudio.src = data.audio_url;
+            adviceAudio.load();
+            try { await adviceAudio.play(); } catch (e) {}
+          } else {
+            adviceAudio.removeAttribute('src');
+          }
+
+          // Save history & render panels
+          saveToHistory(data, adv.detail_advice || adv.summary || '');
+          renderProgressChart();
+          renderHistoryList();
+
+          window.lastAnalysisResult = data;
+          setResultVisible(true);
+          btnReset.style.display = '';
+        } catch(err){
+          if(err && err.name === 'AbortError'){
+            setError('Request timed out. Try a shorter video or try again later.');
+          } else {
+            setError(String(err && err.message ? err.message : err));
+          }
+        } finally {
+          clearTimeout(stepTimer);
+          clearTimeout(stepTimer2);
+          setProgress(false);
+          enableUI(true);
+        }
+      }
+
+      function reset(){
+        if(currentAbort) { try{ currentAbort.abort(); } catch(e){} }
+        setError(null);
+        setProgress(false);
+        setResultVisible(false);
+        btnReset.style.display = 'none';
+        adviceAudio.pause();
+        adviceAudio.removeAttribute('src');
+        adviceAudio.load();
+        setFile(null);
+        stopSkeletonViewer();
+      }
+
+      // Upload interactions
+      btnPick.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if(!f) return;
+        setFile(f);
+      });
+      btnAnalyze.addEventListener('click', analyze);
+      btnReset.addEventListener('click', reset);
+
+      // Click on box triggers file picker
+      uploadBox.addEventListener('click', (e) => {
+        const target = e.target;
+        if(target && (target.tagName === 'BUTTON')) return;
+        fileInput.click();
+      });
+      uploadBox.addEventListener('keydown', (e) => {
+        if(e.key === 'Enter' || e.key === ' '){
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
+
+      // Drag & drop
+      ['dragenter','dragover'].forEach(evt => {
+        uploadBox.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          uploadBox.classList.add('drag');
+        });
+      });
+      ['dragleave','drop'].forEach(evt => {
+        uploadBox.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          uploadBox.classList.remove('drag');
+        });
+      });
+      uploadBox.addEventListener('drop', (e) => {
+        const dt = e.dataTransfer;
+        if(!dt || !dt.files || !dt.files.length) return;
+        const f = dt.files[0];
+        setFile(f);
+      });
+
+      // ------ Skeleton viewer (MediaPipe Pose) ------
+
+      function ensurePoseInstance(){
+        if(poseReady || typeof Pose === 'undefined'){
+          return;
+        }
+        // eslint-disable-next-line no-undef
+        pose = new Pose({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+        });
+        pose.setOptions({
+          modelComplexity: 1,
+          smoothLandmarks: true,
+          minDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5
+        });
+        pose.onResults(onPoseResults);
+        poseReady = true;
+      }
+
+      function startSkeletonViewer(file){
+        ensurePoseInstance();
+        if(!poseReady){
+          return;
+        }
+
+        if (videoObjectUrl){
+          try{ URL.revokeObjectURL(videoObjectUrl); }catch(e){}
+          videoObjectUrl = null;
+        }
+        const url = URL.createObjectURL(file);
+        videoObjectUrl = url;
+        videoEl.src = url;
+        videoEl.load();
+        skeletonViewer.style.display = '';
+        landmarksHistory = [];
+        keyframesComputed = false;
+        keyframeBar.innerHTML = '';
+
+        videoEl.onloadedmetadata = () => {
+          canvas.width = videoEl.videoWidth || canvas.clientWidth;
+          canvas.height = videoEl.videoHeight || (canvas.clientWidth * 9 / 16);
+        };
+
+        videoEl.onended = () => {
+          skeletonLoopRunning = false;
+          // Compute keyframes from history after first pass
+          if(!keyframesComputed && landmarksHistory.length){
+            const kf = detectKeyframes(landmarksHistory);
+            renderKeyframeMarkers(kf, landmarksHistory.length);
+            keyframesComputed = true;
+          }
+        };
+
+        videoEl.onplay = () => {
+          if(!skeletonLoopRunning){
+            skeletonLoop();
+          }
+        };
+
+        videoEl.loop = true;
+        videoEl.playbackRate = 0.25;
+        speedSlider.value = '0.25';
+        speedSlider.disabled = true;
+        speedLabel.textContent = '0.25x slow';
+
+        playPauseBtn.textContent = 'Play';
+        videoEl.pause();
+      }
+
+      function stopSkeletonViewer(){
+        skeletonViewer.style.display = 'none';
+        try{
+          videoEl.pause();
+        }catch(e){}
+        skeletonLoopRunning = false;
+        landmarksHistory = [];
+        keyframeBar.innerHTML = '';
+        if(videoObjectUrl){
+          try{ URL.revokeObjectURL(videoObjectUrl); }catch(e){}
+          videoObjectUrl = null;
+        }
+      }
+
+      function onPoseResults(results){
+        if(!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if(!ctx) return;
+        ctx.save();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+        if(results.poseLandmarks){
+          // eslint-disable-next-line no-undef
+          drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {color: '#00ff88', lineWidth: 2});
+          // eslint-disable-next-line no-undef
+          drawLandmarks(ctx, results.poseLandmarks, {color: '#ff4444', lineWidth: 1, radius: 3});
+          highlightJoints(ctx, results.poseLandmarks, [23,24,25,26,27,28]);
+          landmarksHistory.push(results.poseLandmarks.map(p => ({x:p.x, y:p.y})));
+        }
+        ctx.restore();
+      }
+
+      function highlightJoints(ctx, landmarks, indices){
+        ctx.save();
+        ctx.fillStyle = '#fffb00';
+        indices.forEach(i => {
+          const lm = landmarks[i];
+          if(!lm) return;
+          const x = lm.x * canvas.width;
+          const y = lm.y * canvas.height;
+          ctx.beginPath();
+          ctx.arc(x, y, 4.5, 0, Math.PI*2);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+
+      function detectKeyframes(history){
+        if(!history.length) return { takeoffFrame: 0, landingFrame: 0 };
+        const hipY = history.map(lmArr => {
+          const l = lmArr[23];
+          const r = lmArr[24];
+          if(!l || !r) return 0.5;
+          return (l.y + r.y) / 2;
+        });
+        const minY = Math.min(...hipY);
+        const takeoffFrame = hipY.indexOf(minY);
+        const after = hipY.slice(takeoffFrame);
+        const maxY = Math.max(...after);
+        const landingFrame = hipY.indexOf(maxY);
+        return { takeoffFrame, landingFrame };
+      }
+
+      function renderKeyframeMarkers({takeoffFrame, landingFrame}, total){
+        keyframeBar.innerHTML = '';
+        if(!total || total <= 1) return;
+        const makeMarker = (frame, color, label) => {
+          const pos = Math.max(0, Math.min(1, frame / (total - 1)));
+          const m = document.createElement('div');
+          m.style.position = 'absolute';
+          m.style.left = (pos * 100) + '%';
+          m.style.top = '0';
+          m.style.width = '2px';
+          m.style.height = '100%';
+          m.style.background = color;
+          m.title = label;
+          keyframeBar.appendChild(m);
+        };
+        makeMarker(takeoffFrame, '#22c55e', 'Takeoff');
+        makeMarker(landingFrame, '#f97316', 'Landing');
+      }
+
+      function skeletonLoop(){
+        if(!poseReady || !videoEl || videoEl.paused || videoEl.ended){
+          skeletonLoopRunning = false;
+          return;
+        }
+        skeletonLoopRunning = true;
+        pose.send({image: videoEl}).then(() => {
+          requestAnimationFrame(skeletonLoop);
+        }).catch(() => {
+          skeletonLoopRunning = false;
+        });
+      }
+
+      // Play/pause
+      playPauseBtn.addEventListener('click', () => {
+        if(videoEl.paused || videoEl.ended){
+          videoEl.play().then(() => {
+            playPauseBtn.textContent = 'Pause';
+            if(!skeletonLoopRunning){
+              skeletonLoop();
+            }
+          }).catch(() => {});
+        } else {
+          videoEl.pause();
+          playPauseBtn.textContent = 'Play';
+        }
+      });
+
+      // Share card
+      async function generateShareCard(){
+        const lastResult = window.lastAnalysisResult;
+        if(!lastResult || !lastResult.advice || !lastResult.features){
+          setError('Run an analysis first, then generate a share card.');
+          return;
+        }
+
+        const skeletonCanvas = document.getElementById('skeleton-canvas');
+        const shareSkeletonImg = document.getElementById('share-skeleton-img');
+        const shareTaskText = document.getElementById('share-task-text');
+        const shareMetrics = document.getElementById('share-metrics');
+        const card = document.getElementById('share-card-template');
+
+        if(skeletonCanvas && skeletonCanvas.width > 0 && skeletonCanvas.height > 0){
+          try{
+            shareSkeletonImg.src = skeletonCanvas.toDataURL('image/png');
+            shareSkeletonImg.style.display = 'block';
+          }catch(e){
+            shareSkeletonImg.style.display = 'none';
+          }
+        } else {
+          shareSkeletonImg.style.display = 'none';
+        }
+
+        shareTaskText.textContent = lastResult.advice.action_task || 'Keep practicing.';
+
+        const f = lastResult.features;
+        const torso = f.torso_angle != null ? Number(f.torso_angle).toFixed(1) : '—';
+        const lk = f.left_knee_angle != null ? Number(f.left_knee_angle).toFixed(1) : '—';
+        const rk = f.right_knee_angle != null ? Number(f.right_knee_angle).toFixed(1) : '—';
+        shareMetrics.innerHTML = `
+          <div class="metric-box">Torso ${torso}°</div>
+          <div class="metric-box">L knee ${lk}°</div>
+          <div class="metric-box">R knee ${rk}°</div>
+        `;
+
+        card.style.left = '0';
+        card.style.top = '0';
+        card.style.zIndex = '9999';
+
+        try{
+          const html2canvas = window.html2canvas;
+          if(!html2canvas){
+            setError('Share image requires html2canvas. Refresh the page and try again.');
+            card.style.left = '-9999px';
+            card.style.zIndex = '';
+            return;
+          }
+          const outCanvas = await html2canvas(card, { scale: 2, useCORS: true });
+          const link = document.createElement('a');
+          link.download = 'JumpAnalysis_' + new Date().toLocaleDateString('en-US').replace(/\//g, '-') + '.png';
+          link.href = outCanvas.toDataURL('image/png');
+          link.click();
+        }catch(e){
+          setError('Failed to generate share image: ' + (e && e.message ? e.message : String(e)));
+        } finally {
+          card.style.left = '-9999px';
+          card.style.zIndex = '';
+        }
+      }
+
+      const shareBtn = el('share-btn');
+      if(shareBtn) shareBtn.addEventListener('click', generateShareCard);
+
+      // Initial history render
+      renderProgressChart();
+      renderHistoryList();
+    </script>
+  </body>
+</html>
+
